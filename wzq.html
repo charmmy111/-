@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>欢乐五子棋（网页版）</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+        body {
+            background-color: #f5f5f5;
+            padding: 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        .header {
+            border-bottom: 2px solid #e6e6e6;
+            padding-bottom: 15px;
+            margin-bottom: 20px;
+        }
+        .header h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .rule {
+            font-size: 14px;
+            color: #666;
+            line-height: 1.5;
+        }
+        /* 联机模式选择 */
+        .mode-select {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .mode-select button {
+            padding: 8px 16px;
+            margin: 0 10px;
+            border: none;
+            border-radius: 4px;
+            background: #4CAF50;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .mode-select button:hover {
+            background: #45a049;
+        }
+        .server-ip {
+            margin-top: 10px;
+            display: none; /* 默认隐藏，客户端模式显示 */
+        }
+        .server-ip input {
+            padding: 6px;
+            width: 200px;
+            margin-right: 10px;
+        }
+        /* 棋盘样式 */
+        .board-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+        .board {
+            display: grid;
+            grid-template-columns: repeat(20, 30px); /* 20列，每列30px */
+            grid-template-rows: repeat(20, 30px);    /* 20行，每行30px */
+            border: 1px solid #333;
+        }
+        .cell {
+            width: 30px;
+            height: 30px;
+            border: 1px solid #e6e6e6;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            position: relative;
+        }
+        /* 棋子样式 */
+        .cell.black::after {
+            content: "";
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #000;
+        }
+        .cell.white::after {
+            content: "";
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #fff;
+            border: 1px solid #000;
+        }
+        /* 坐标标签 */
+        .col-label {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+        .row-label {
+            position: absolute;
+            left: -20px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 12px;
+            color: #666;
+        }
+        /* 信息与操作区 */
+        .info {
+            text-align: center;
+            font-size: 16px;
+            margin-bottom: 15px;
+            color: #333;
+        }
+        .action {
+            text-align: center;
+        }
+        .action button {
+            padding: 8px 16px;
+            margin: 0 10px;
+            border: none;
+            border-radius: 4px;
+            background: #2196F3;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .action button:hover {
+            background: #0b7dda;
+        }
+        .action .surrender {
+            background: #f44336;
+        }
+        .action .surrender:hover {
+            background: #d32f2f;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- 头部标题与规则 -->
+        <div class="header">
+            <h1>*** 欢乐五子棋 ***</h1>
+            <div class="rule">
+                <p>1. 黑棋先手，白棋后手</p>
+                <p>2. 点击棋盘落子，连成5子即胜利</p>
+                <p>3. 点击「投降」结束游戏，点击「保存棋盘」可保存当前进度</p>
+                <p>4. 联机模式：先启动服务器，客户端输入服务器IP连接</p>
+            </div>
+        </div>
+
+        <!-- 联机模式选择 -->
+        <div class="mode-select">
+            <button id="serverBtn">启动服务器</button>
+            <button id="clientBtn">启动客户端</button>
+            <div class="server-ip" id="serverIpBox">
+                <input type="text" id="serverIp" placeholder="输入服务器IP（如192.168.1.100）">
+                <button id="connectBtn">连接服务器</button>
+            </div>
+        </div>
+
+        <!-- 棋盘容器 -->
+        <div class="board-container">
+            <div class="board" id="board"></div>
+        </div>
+
+        <!-- 游戏信息 -->
+        <div class="info" id="gameInfo">
+            请选择「启动服务器」或「启动客户端」开始游戏
+        </div>
+
+        <!-- 操作按钮 -->
+        <div class="action">
+            <button id="saveBtn">保存棋盘</button>
+            <button id="surrenderBtn" class="surrender">投降</button>
+        </div>
+    </div>
+
+    <script>
+        // 常量定义
+        const BOARD_SIZE = 20; // 棋盘大小（20x20）
+        const PORT = 8765;     // WebSocket端口
+        let currentPlayer = 0;  // 当前玩家（0=黑棋，1=白棋）
+        let gameOver = false;   // 游戏是否结束
+        let board = [];         // 棋盘状态（0=黑，1=白，3=空白）
+        let ws = null;          // WebSocket实例（联机用）
+        let isServer = false;   // 是否为服务器模式
+
+        // 初始化棋盘（二维数组，1~20行/列，索引0不用）
+        function initBoard() {
+            board = new Array(BOARD_SIZE + 1);
+            for (let i = 0; i <= BOARD_SIZE; i++) {
+                board[i] = new Array(BOARD_SIZE + 1).fill(3);
+            }
+            renderBoard(); // 渲染棋盘到页面
+        }
+
+        // 渲染棋盘（生成HTML元素）
+        function renderBoard() {
+            const boardDom = document.getElementById('board');
+            boardDom.innerHTML = ''; // 清空原有棋盘
+
+            for (let row = 1; row <= BOARD_SIZE; row++) {
+                for (let col = 1; col <= BOARD_SIZE; col++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = row;
+                    cell.dataset.col = col;
+
+                    // 添加行列坐标标签（首行首列）
+                    if (row === 1) {
+                        const colLabel = document.createElement('div');
+                        colLabel.className = 'col-label';
+                        colLabel.textContent = String.fromCharCode(64 + col); // A~T
+                        cell.appendChild(colLabel);
+                    }
+                    if (col === 1) {
+                        const rowLabel = document.createElement('div');
+                        rowLabel.className = 'row-label';
+                        rowLabel.textContent = row;
+                        cell.appendChild(rowLabel);
+                    }
+
+                    // 根据棋盘状态添加棋子样式
+                    if (board[row][col] === 0) cell.classList.add('black');
+                    if (board[row][col] === 1) cell.classList.add('white');
+
+                    // 点击落子（游戏未结束且当前是本地回合）
+                    cell.addEventListener('click', () => {
+                        if (gameOver) return;
+                        placeStone(row, col);
+                    });
+
+                    boardDom.appendChild(cell);
+                }
+            }
+        }
+
+        // 落子逻辑
+        function placeStone(row, col) {
+            // 检查位置是否为空
+            if (board[row][col] !== 3) {
+                showInfo('该位置已被占用，请重新选择！');
+                return;
+            }
+
+            // 本地落子
+            board[row][col] = currentPlayer;
+            renderBoard();
+
+            // 检查是否胜利
+            if (checkWin(row, col)) {
+                const playerName = currentPlayer === 0 ? '黑棋' : '白棋';
+                showInfo(`${playerName} 获胜！游戏结束`);
+                gameOver = true;
+                // 联机模式：通知对方胜利
+                if (ws) sendData({ type: 'win', row, col });
+                return;
+            }
+
+            // 联机模式：发送落子数据给对方，切换回合
+            if (ws) {
+                sendData({ type: 'place', row, col });
+                showInfo('等待对方落子...');
+            }
+
+            // 切换玩家（单人模式直接切换，联机模式由对方通知后切换）
+            if (!ws) {
+                currentPlayer = currentPlayer === 0 ? 1 : 0;
+                showInfo(`${currentPlayer === 0 ? '黑棋' : '白棋'} 回合`);
+            }
+        }
+
+        // 检查胜利（横、竖、斜向各4个方向）
+        function checkWin(row, col) {
+            const player = board[row][col];
+            // 方向：[行增量, 列增量]（右、下、右下、左下）
+            const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+
+            for (const [dr, dc] of dirs) {
+                let count = 1; // 当前位置算1子
+                // 正向检查（如向右、向下）
+                for (let i = 1; i < 5; i++) {
+                    const r = row + dr * i;
+                    const c = col + dc * i;
+                    if (r < 1 || r > BOARD_SIZE || c < 1 || c > BOARD_SIZE || board[r][c] !== player) {
+                        break;
+                    }
+                    count++;
+                }
+                // 反向检查（如向左、向上）
+                for (let i = 1; i < 5; i++) {
+                    const r = row - dr * i;
+                    const c = col - dc * i;
+                    if (r < 1 || r > BOARD_SIZE || c < 1 || c > BOARD_SIZE || board[r][c] !== player) {
+                        break;
+                    }
+                    count++;
+                }
+                // 5子连线则胜利
+                if (count >= 5) return true;
+            }
+            return false;
+        }
+
+        // 显示游戏信息
+        function showInfo(text) {
+            document.getElementById('gameInfo').textContent = text;
+        }
+
+        // 保存棋盘（本地存储，用localStorage）
+        function saveBoard() {
+            const saveData = {
+                board: board,
+                currentPlayer: currentPlayer,
+                gameOver: gameOver
+            };
+            localStorage.setItem('gobangSave', JSON.stringify(saveData));
+            showInfo('棋盘已保存到本地！');
+        }
+
+        // 加载保存的棋盘
+        function loadBoard() {
+            const saveData = localStorage.getItem('gobangSave');
+            if (!saveData) {
+                showInfo('无历史保存数据！');
+                return;
+            }
+            const data = JSON.parse(saveData);
+            board = data.board;
+            currentPlayer = data.currentPlayer;
+            gameOver = data.gameOver;
+            renderBoard();
+            showInfo(`已加载保存数据，当前是${currentPlayer === 0 ? '黑棋' : '白棋'}回合`);
+        }
+
+        // 投降逻辑
+        function surrender() {
+            const playerName = currentPlayer === 0 ? '黑棋' : '白棋';
+            showInfo(`${playerName} 已投降！游戏结束`);
+            gameOver = true;
+            // 联机模式：通知对方
+            if (ws) sendData({ type: 'surrender' });
+        }
+
+        // ------------------- 联机相关逻辑（WebSocket）-------------------
+        // 启动服务器（基于浏览器WebSocket，需用localhost或127.0.0.1）
+        function startServer() {
+            isServer = true;
+            // 浏览器端无法直接创建WebSocket服务器，需借助第三方库（此处用简化方案，实际需后端支持）
+            // 注：浏览器原生不支持WebSocket服务器，以下是模拟逻辑，实际需配合Node.js后端
+            showInfo('服务器模式已启动（提示：浏览器无法直接创建服务器，需参考说明配置Node.js后端）');
+            document.getElementById('serverIpBox').style.display = 'none';
+            
+            // 初始化本地游戏（服务器=黑棋先手）
+            initBoard();
+            currentPlayer = 0;
+            showInfo('服务器（黑棋）回合，请落子');
+        }
+
+        // 连接服务器（客户端模式）
+        function connectServer() {
+            const serverIp = document.getElementById('serverIp').value.trim();
+            if (!serverIp) {
+                showInfo('请输入服务器IP！');
+                return;
+            }
+
+            // 创建WebSocket连接（格式：ws://IP:端口）
+            ws = new WebSocket(`ws://${serverIp}:${PORT}`);
+
+            // 连接成功
+            ws.onopen = () => {
+                showInfo('已连接服务器，等待对方（黑棋）落子...');
+                document.getElementById('serverIpBox').style.display = 'none';
+                initBoard(); // 初始化客户端棋盘
+                currentPlayer = 1; // 客户端=白棋，后落子
+            };
+
+            // 接收服务器数据
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                handleServerData(data);
+            };
+
+            // 连接失败/断开
+            ws.onerror = (error) => {
+                showInfo(`连接服务器失败：${error.message}`);
+            };
+            ws.onclose = () => {
+                showInfo('与服务器断开连接！');
+                ws = null;
+            };
+        }
+
+        // 发送数据给服务器/客户端
+        function sendData(data) {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                showInfo('连接已断开，无法发送数据！');
+                return;
+            }
+            ws.send(JSON.stringify({ ...data, currentPlayer }));
+        }
+
+        // 处理接收的联机数据
+        function handleServerData(data) {
+            switch (data.type) {
+                case 'place': // 对方落子
+                    board[data.row][data.col] = data.currentPlayer;
+                    renderBoard();
+                    showInfo(`对方落子（${data.currentPlayer === 0 ? '黑棋' : '白棋'}），你的回合`);
+                    currentPlayer = data.currentPlayer === 0 ? 1 : 0; // 切换到本地回合
+                    break;
+                case 'win': // 对方胜利
+                    board[data.row][data.col] = data.currentPlayer;
+                    renderBoard();
+                    showInfo(`对方（${data.currentPlayer === 0 ? '黑棋' : '白棋'}）获胜！游戏结束`);
+                    gameOver = true;
+                    break;
+                case 'surrender': // 对方投降
+                    showInfo('对方已投降，你获胜！游戏结束');
+                    gameOver = true;
+                    break;
+            }
+        }
+
+        // ------------------- 页面事件绑定 -------------------
+        // 模式选择按钮
+        document.getElementById('serverBtn').addEventListener('click', startServer);
+        document.getElementById('clientBtn').addEventListener('click', () => {
+            document.getElementById('serverIpBox').style.display = 'inline-block';
+        });
+        // 连接服务器按钮
+        document.getElementById('connectBtn').addEventListener('click', connectServer);
+        // 保存/投降按钮
+        document.getElementById('saveBtn').addEventListener('click', saveBoard);
+        document.getElementById('surrenderBtn').addEventListener('click', surrender);
+
+        // 初始化页面（加载保存数据）
+        window.onload = () => {
+            // 询问是否加载保存的棋盘
+            if (confirm('是否加载上次保存的棋盘？')) {
+                loadBoard();
+            } else {
+                initBoard();
+            }
+        };
+    </script>
+</body>
+</html>
